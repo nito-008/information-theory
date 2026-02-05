@@ -1,3 +1,4 @@
+use rand::Rng;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 use std::fs::File;
@@ -119,5 +120,67 @@ fn main() {
         avg_length += p * (*len as f64);
     }
 
-    println!("Average codeword length: {:.4} bits/symbol", avg_length);
+    println!("Average codeword length: {:.4} bits/symbol\n", avg_length);
+
+    // 1-5: 100個の文字を生成する
+    // 累積確率分布を構築
+    let mut cumulative: Vec<(char, f64)> = Vec::new();
+    let mut cum_prob = 0.0;
+    for (&ch, &count) in &char_count {
+        let p = count as f64 / total as f64;
+        cum_prob += p;
+        cumulative.push((ch, cum_prob));
+    }
+
+    // 100文字を生成
+    let mut rng = rand::thread_rng();
+    let mut generated = String::new();
+    for _ in 0..100 {
+        let r: f64 = rng.r#gen();
+        for &(ch, cum_p) in &cumulative {
+            if r <= cum_p {
+                generated.push(ch);
+                break;
+            }
+        }
+    }
+
+    println!("{}\n", generated);
+
+    // 1-6: 2次ブロック化、シャノン・ファノ符号
+    let mut block2_probs: HashMap<(char, char), f64> = HashMap::new();
+    for (&ch1, &count1) in &char_count {
+        for (&ch2, &count2) in &char_count {
+            let p1 = count1 as f64 / total as f64;
+            let p2 = count2 as f64 / total as f64;
+            let p_pair = p1 * p2;
+            block2_probs.insert((ch1, ch2), p_pair);
+        }
+    }
+
+    let mut entropy_2: f64 = 0.0;
+    for (_, &p) in &block2_probs {
+        if p > 0.0 {
+            entropy_2 -= p * p.log2();
+        }
+    }
+    println!("2nd-order entropy H2 = {:.4} bits/block", entropy_2);
+    println!(
+        "H2/2 = {:.4} bits/symbol (should equal H1 = {:.4})",
+        entropy_2 / 2.0,
+        entropy
+    );
+
+    let mut shannon_fano_avg: f64 = 0.0;
+    for (_, &p) in &block2_probs {
+        if p > 0.0 {
+            let code_length = (-p.log2()).ceil();
+            shannon_fano_avg += p * code_length;
+        }
+    }
+    println!(
+        "Shannon-Fano average codeword length L = {:.4} bits/block",
+        shannon_fano_avg
+    );
+    println!("Per symbol L/2 = {:.4} bits/symbol", shannon_fano_avg / 2.0);
 }
