@@ -1,8 +1,52 @@
-use std::collections::HashMap;
-use std::error::Error;
+use std::cmp::Ordering;
+use std::collections::{BinaryHeap, HashMap};
 use std::fs::File;
 use std::io::prelude::*;
 use std::path::Path;
+
+#[derive(Debug)]
+struct HuffmanNode {
+    count: u32,
+    data: NodeData,
+}
+
+#[derive(Debug)]
+enum NodeData {
+    Leaf(char),
+    Internal(Box<HuffmanNode>, Box<HuffmanNode>),
+}
+
+impl Eq for HuffmanNode {}
+
+impl PartialEq for HuffmanNode {
+    fn eq(&self, other: &Self) -> bool {
+        self.count == other.count
+    }
+}
+
+impl Ord for HuffmanNode {
+    fn cmp(&self, other: &Self) -> Ordering {
+        other.count.cmp(&self.count)
+    }
+}
+
+impl PartialOrd for HuffmanNode {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+fn get_code_lengths(node: &HuffmanNode, depth: u32, lengths: &mut HashMap<char, u32>) {
+    match &node.data {
+        NodeData::Leaf(ch) => {
+            lengths.insert(*ch, if depth == 0 { 1 } else { depth });
+        }
+        NodeData::Internal(left, right) => {
+            get_code_lengths(left, depth + 1, lengths);
+            get_code_lengths(right, depth + 1, lengths);
+        }
+    }
+}
 
 fn main() {
     let path = Path::new("holmes.txt");
@@ -19,7 +63,7 @@ fn main() {
         Ok(_) => print!("{} contains:\n{}", display, s),
     }
 
-    // 1-1
+    // 1-1: 出現回数
     let mut char_count: HashMap<char, u32> = HashMap::new();
 
     for c in s.chars() {
@@ -31,5 +75,49 @@ fn main() {
         println!("'{}': {}", ch, count);
     }
 
-    // 1-2
+    // 1-2: エントロピー
+    let total: u32 = char_count.values().sum();
+    println!("\nTotal characters: {}", total);
+
+    let mut entropy: f64 = 0.0;
+    for (_ch, &count) in &char_count {
+        let p = count as f64 / total as f64;
+        if p > 0.0 {
+            entropy -= p * p.log2();
+        }
+    }
+
+    println!("Entropy: {:.4} bits/symbol\n", entropy);
+
+    // 1-3: ハフマン符号化
+    let mut heap = BinaryHeap::new();
+    for (&ch, &count) in &char_count {
+        heap.push(HuffmanNode {
+            count,
+            data: NodeData::Leaf(ch),
+        });
+    }
+
+    while heap.len() > 1 {
+        let left = heap.pop().unwrap();
+        let right = heap.pop().unwrap();
+        let merged = HuffmanNode {
+            count: left.count + right.count,
+            data: NodeData::Internal(Box::new(left), Box::new(right)),
+        };
+        heap.push(merged);
+    }
+
+    let root = heap.pop().unwrap();
+    let mut code_lengths: HashMap<char, u32> = HashMap::new();
+    get_code_lengths(&root, 0, &mut code_lengths);
+
+    let mut avg_length: f64 = 0.0;
+    for (&ch, &count) in &char_count {
+        let p = count as f64 / total as f64;
+        let len = code_lengths.get(&ch).unwrap();
+        avg_length += p * (*len as f64);
+    }
+
+    println!("Average codeword length: {:.4} bits/symbol", avg_length);
 }
